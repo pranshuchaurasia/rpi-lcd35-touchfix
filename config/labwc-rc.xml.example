@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<!--
+  Example ~/.config/labwc/rc.xml for the 3.5" LCD (merge into your own file;
+  scripts/calibrate.py does this automatically and computes the matrix).
+
+  <touch>      sends the touchscreen to the LCD output (SPI-1) and turns
+               touches into mouse clicks so every app reacts to taps.
+  <libinput>   applies the calibration matrix to this one device (matched
+               by its libinput name). The six numbers a b c d e f map raw
+               normalised touch (x, y) to screen (x', y'):
+                   x' = a*x + b*y + c
+                   y' = d*x + e*y + f
+
+  The matrix below was measured on a Waveshare-style 3.5" (A) panel with
+  the lcd35-touchfix overlay at rotation 0 (480x320 landscape) and
+  calibrate.py's default 3% edge margin. Your panel will differ slightly -
+  run scripts/calibrate.py rather than copying it.
+
+  Reload after editing:  kill -HUP $(pgrep -u $USER -x labwc)
+-->
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+	<touch deviceName="ADS7846 Touchscreen" mapToOutput="SPI-1" mouseEmulation="yes"/>
+	<libinput>
+		<device category="ADS7846 Touchscreen">
+			<calibrationMatrix>1.1357 0.0010 -0.0857 0.0102 -1.1951 1.0838</calibrationMatrix>
+		</device>
+	</libinput>
+</openbox_config>

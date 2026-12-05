@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * lcd35-touchfix
+ *
+ * Device-tree overlay for 3.5" 480x320 ILI9486 SPI LCDs with an
+ * ADS7846 / XPT2046 resistive touch controller on the Raspberry Pi GPIO
+ * header (Waveshare "3.5inch RPi LCD (A)" pinout, also used by most
+ * GoodTFT / "MHS-3.5" / "tft35a" clones).
+ *
+ * NOTE: the ili9486 DRM mode carries a placeholder 1 kHz pixel clock,
+ * i.e. a 0.007 Hz "refresh rate". The Wayland desktop paces redraws by
+ * it, so the screen only updates every ~2.5 minutes unless the output
+ * is given a normal refresh rate - see scripts/fix-refresh.sh.
+ *
+ * Built for current Raspberry Pi OS (Bookworm / Trixie, KMS + Wayland):
+ *   - Display uses the in-kernel DRM driver "ili9486" (not legacy fbtft),
+ *     so the labwc/Wayland desktop, wayvnc and Raspberry Pi Connect
+ *     all work on it.
+ *   - Touch uses the in-kernel "ads7846" driver with de-noising
+ *     (debounce, settle delay, pen-up re-check, slow SPI clock).
+ *
+ * Derived from the Raspberry Pi "piscreen" overlay (drm mode) and the
+ * Waveshare/GoodTFT waveshare35a / tft35a overlays (pins, touch clock).
+ *
+ * Pins (BCM numbering):
+ *   LCD   : SPI0 CE0 (GPIO8), MOSI GPIO10, SCLK GPIO11,
+ *           D/C = GPIO24, RESET = GPIO25
+ *   Touch : SPI0 CE1 (GPIO7), MISO GPIO9, PENIRQ = GPIO17 (active low)
+ *
+ * Usage in config.txt:
+ *   dtparam=spi=on
+ *   dtoverlay=lcd35-touchfix[,<param>=<val>...]
+ * See README.md for the parameter list.
+ */
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2835";
+
+	/* Enable the SPI0 controller */
+	fragment@0 {
+		target = <&spi0>;
+		__overlay__ {
+			status = "okay";
+		};
+	};
+
+	/* Free CE0 / CE1 from the generic spidev devices */
+	fragment@1 {
+		target = <&spidev0>;
+		__overlay__ {
+			status = "disabled";
+		};
+	};
+
+	fragment@2 {
+		target = <&spidev1>;
+		__overlay__ {
+			status = "disabled";
+		};
+	};
+
+	/* 17 = touch PENIRQ (input), 25 = LCD reset, 24 = LCD D/C (outputs) */
+	fragment@3 {
+		target = <&gpio>;
+		__overlay__ {
+			lcd35_pins: lcd35_pins {
+				brcm,pins = <17 25 24>;
+				brcm,function = <0 1 1>;
+			};
+		};
+	};
+
+	fragment@4 {
+		target = <&spi0>;
+		__overlay__ {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			/* ---- Display: ILI9486 via DRM "ili9486" driver ---- */
+			lcd35: lcd35@0 {
+				compatible = "waveshare,rpi-lcd-35";
+				reg = <0>;
+				pinctrl-names = "default";
+				pinctrl-0 = <&lcd35_pins>;
+				spi-max-frequency = <16000000>;
+				/* Flag 0 matches the stock "piscreen,drm" setup */
+				reset-gpios = <&gpio 25 0>;
+				dc-gpios = <&gpio 24 0>;
+			};
+
+			/* ---- Touch: ADS7846 / XPT2046 ---- */
+			lcd35_ts: lcd35-ts@1 {
+				compatible = "ti,ads7846";
+				reg = <1>;
+
+				/* Touch SPI clock. Waveshare's waveshare35a uses 50 kHz
+				 * (cleanest readings) but that gives only ~30 samples/s
+				 * and short taps then arrive as 1 sample and get lost.
+				 * 200 kHz measured as the best balance. */
+				spi-max-frequency = <200000>;
+
+				interrupts = <17 2>;		/* falling edge */
+				interrupt-parent = <&gpio>;
+				pendown-gpio = <&gpio 17 1>;	/* active low */
+
+				/* Same axis swap as stock piscreen. The labwc
+				 * calibration matrix is measured on top of this. */
+				touchscreen-swapped-x-y;
+
+				/* Touch resistance Rt is computed from x-plate-ohms;
+				 * samples with Rt > pressure-max (too light a press)
+				 * are discarded. Higher x-plate-ohms = stricter.
+				 * With 100/255 normal taps sat right at the limit and
+				 * the lighter pressure while dragging broke drags into
+				 * pieces; 60/400 keeps taps and drags well inside it
+				 * (measured Rt ~100-200 while sliding). */
+				ti,x-plate-ohms = /bits/ 16 <60>;
+				ti,pressure-max = /bits/ 16 <400>;
+
+				/* Let the analog input settle before each sample.
+				 * NOTE: the driver property is "-usec" (no trailing
+				 * "s"); "-usecs" is silently ignored. */
+				ti,settle-delay-usec = /bits/ 16 <150>;
+
+				/* After sampling, re-check the pen is still down;
+				 * if not, drop the sample (kills lift-off jumps). */
+				ti,penirq-recheck-delay-usecs = /bits/ 16 <100>;
+
+				/* Debounce: a coordinate is accepted only after
+				 * (debounce-rep + 1) consecutive reads agree within
+				 * debounce-tol (of 4096). After debounce-max reads
+				 * without agreement the whole sample is dropped. */
+				ti,debounce-max = /bits/ 16 <10>;
+				ti,debounce-tol = /bits/ 16 <40>;
+				ti,debounce-rep = /bits/ 16 <2>;
+			};
+		};
+	};
+
+	/* Parameters usable as dtoverlay=lcd35-touchfix,<name>=<value> */
+	__overrides__ {
+		speed        = <&lcd35>, "spi-max-frequency:0";
+		rotation     = <&lcd35>, "rotation:0";
+		ts_speed     = <&lcd35_ts>, "spi-max-frequency:0";
+		xohms        = <&lcd35_ts>, "ti,x-plate-ohms;0";
+		pmax         = <&lcd35_ts>, "ti,pressure-max;0";
+		settle       = <&lcd35_ts>, "ti,settle-delay-usec;0";
+		debounce_tol = <&lcd35_ts>, "ti,debounce-tol;0";
+		debounce_rep = <&lcd35_ts>, "ti,debounce-rep;0";
+	};
+};

@@ -1,0 +1,23 @@
+# Lines to add at the END of /boot/firmware/config.txt (manual install).
+# scripts/install.sh adds exactly this block for you.
+#
+# Keep the stock KMS line that Raspberry Pi OS already has near the top:
+#   dtoverlay=vc4-kms-v3d
+# and REMOVE / comment out any other 3.5" LCD overlay, e.g.
+#   dtoverlay=piscreen...   dtoverlay=waveshare35a...   dtoverlay=tft35a...
+#   dtoverlay=mhs35...      dtoverlay=ads7846...
+
+# >>> lcd35-touchfix >>>
+[all]
+dtparam=spi=on
+dtoverlay=lcd35-touchfix
+# <<< lcd35-touchfix <<<
+
+# Optional parameters (comma separated, no spaces), e.g. steadier but slower touch:
+#   dtoverlay=lcd35-touchfix,debounce_tol=30,settle=200
+# Defaults: ts_speed=200000 xohms=60 pmax=400 debounce_tol=40 debounce_rep=2 settle=150
+#
+# ALSO REQUIRED (not in config.txt): give the LCD a normal refresh rate,
+# otherwise the desktop redraws only every ~2.5 min -> scripts/fix-refresh.sh
+# Rotate the picture (0/90/180/270 - re-run calibrate.py afterwards):
+#   dtoverlay=lcd35-touchfix,rotation=180
